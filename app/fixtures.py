@@ -29,12 +29,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import config, qemu
+from . import config, guest_protocol, qemu
 from .utils import sha256_file
 
 SIZE = config.DISK_VIRTUAL_SIZE
@@ -44,6 +46,49 @@ ALPHA_NAME = "chassis-sample-a.raw"
 BETA_NAME = "chassis-sample-b.raw"
 SOURCE_BASE_NAME = "source-base.raw"
 SOURCE_QCOW_NAME = "source-disk.qcow2"
+
+
+def load_boot_sector() -> bytes:
+    """Return the 512-byte drill guest MBR, assembling it if needed."""
+    required_tokens = (
+        guest_protocol.TOKEN_BANNER,
+        guest_protocol.TOKEN_WRITE_CONFIRM,
+        guest_protocol.TOKEN_READBACK_MARKER,
+        guest_protocol.TOKEN_READBACK_OK,
+        guest_protocol.MARKER_MAGIC,
+    )
+
+    def _valid(data: bytes) -> bool:
+        return (
+            len(data) == 512
+            and data[510:512] == b"\x55\xaa"
+            and all(token.encode() in data for token in required_tokens)
+        )
+
+    if config.BOOT_SECTOR_BIN.is_file():
+        data = config.BOOT_SECTOR_BIN.read_bytes()
+        if _valid(data):
+            return data
+
+    build_script = config.PROJECT_ROOT / "scripts" / "build_guest.py"
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(build_script)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if proc.returncode == 0 and config.BOOT_SECTOR_BIN.is_file():
+            data = config.BOOT_SECTOR_BIN.read_bytes()
+            if _valid(data):
+                return data
+        print(proc.stdout)
+        print(proc.stderr, file=sys.stderr)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"boot sector build failed: {exc}", file=sys.stderr)
+
+    raise RuntimeError(
+        f"无法取得有效的试机引导扇区 {config.BOOT_SECTOR_BIN}；"
+        "请先运行 `python scripts/build_guest.py`（需要 nasm）。"
+    )
 
 ALPHA_INFO: dict[str, str] = {
     "filename": ALPHA_NAME,
@@ -98,18 +143,24 @@ def _prepare_existing(path: Path) -> None:
         path.unlink()
 
 
-def build_source_base(path: Path) -> None:
-    """Source-side RAW chassis with deterministic, recognisable regions."""
+def build_source_base(path: Path, boot_sector: bytes | None = None) -> None:
+    """Source-side RAW chassis with deterministic, recognisable regions.
+
+    LBA 0 is the real GSB two-round drill boot sector (512 bytes, 0xAA55
+    signature) so every product reconstructed from this chain is bootable in
+    QEMU and runs the serial marker protocol.  All other content lives at
+    offsets >= 1 MiB and keeps the original diff-fixture rules.
+    """
+    if boot_sector is None:
+        boot_sector = load_boot_sector()
     with open(path, "wb") as fh:
         fh.truncate(SIZE)
 
-        # Sector 0: MBR-like sector with a template tag and boot signature.
-        sector0 = bytearray(512)
-        tag = b"GSB-SOURCE-BASE-V1-2024"
-        sector0[64 : 64 + len(tag)] = tag
-        sector0[510] = 0x55
-        sector0[511] = 0xAA
-        _write_at(fh, 0, bytes(sector0))
+        # Sector 0: the executable drill guest MBR (replaces the old static
+        # template tag; the guest identifies itself over COM1 at boot).
+        if len(boot_sector) != 512:
+            raise ValueError("boot sector must be exactly 512 bytes")
+        _write_at(fh, 0, boot_sector)
 
         # 1 MiB: 256 KiB file-area region, 0x11 fill + header.
         region = bytearray(_block(0x11) * 4)
@@ -251,11 +302,20 @@ def ensure_fixtures(force: bool = False) -> dict[str, Any]:
         config.BASE_MANIFEST,
         config.SOURCE_MANIFEST,
     ]
-    if not force and all(p.exists() for p in required):
+    manifest: dict[str, Any] | None = None
+    if config.BASE_MANIFEST.exists():
         try:
-            return json.loads(config.BASE_MANIFEST.read_text(encoding="utf-8"))
+            manifest = json.loads(config.BASE_MANIFEST.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            pass
+            manifest = None
+
+    # Rebuild persisted fixtures from older fixture versions (e.g. the
+    # pre-boot-sector archive) so `docker compose up` self-upgrades ./data.
+    version_stale = bool(manifest and manifest.get("fixture_version") != config.FIXTURE_VERSION)
+    if not force and all(p.exists() for p in required) and manifest and not version_stale:
+        return manifest
+
+    boot_sector = load_boot_sector()
 
     for path in (alpha_path, beta_path, source_base_path, source_qcow_path):
         _prepare_existing(path)
@@ -266,12 +326,13 @@ def ensure_fixtures(force: bool = False) -> dict[str, Any]:
         os.chmod(config.SOURCE_MANIFEST, 0o644)
         config.SOURCE_MANIFEST.unlink()
 
-    # 1) Source-side RAW chassis.
-    build_source_base(source_base_path)
+    # 1) Source-side RAW chassis (LBA 0 = drill boot guest).
+    build_source_base(source_base_path, boot_sector)
     # 2) Receiver sample A is the same template bytes under the receiver name.
     with open(alpha_path, "wb") as dst, open(source_base_path, "rb") as src:
         shutil.copyfileobj(src, dst)
-    # 3) Receiver sample B (different template).
+    # 3) Receiver sample B (different template; its own non-bootable-looking
+    #    sector 0 is replaced by the source boot sector through the diff).
     build_beta_base(beta_path)
     # 4) Source qcow2 one-layer chain over the source RAW base.
     build_source_top_qcow2(source_qcow_path)
@@ -280,11 +341,22 @@ def ensure_fixtures(force: bool = False) -> dict[str, Any]:
     for path in (source_base_path, source_qcow_path, alpha_path, beta_path):
         os.chmod(path, 0o444)
 
+    boot_sector_sha = sha256_file(config.BOOT_SECTOR_BIN)
     manifest = {
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "fixture_version": config.FIXTURE_VERSION,
         "disk_virtual_size": SIZE,
         "cluster_size": config.CLUSTER_SIZE,
         "qemu_version": qemu.qemu_img_version(),
+        "boot_guest": {
+            "source_asm": str(config.BOOT_SECTOR_ASM.relative_to(config.PROJECT_ROOT)),
+            "sector_bin": str(config.BOOT_SECTOR_BIN.relative_to(config.PROJECT_ROOT)),
+            "size": len(boot_sector),
+            "sha256": boot_sector_sha,
+            "protocol": guest_protocol.PROTOCOL_VERSION,
+            "marker_lba": guest_protocol.MARKER_LBA,
+            "marker_magic": guest_protocol.MARKER_MAGIC,
+        },
         "bases": [
             _base_entry(ALPHA_INFO, alpha_path),
             _base_entry(BETA_INFO, beta_path),
@@ -297,12 +369,14 @@ def ensure_fixtures(force: bool = False) -> dict[str, Any]:
 
     source_manifest = {
         "created_at": manifest["created_at"],
+        "fixture_version": config.FIXTURE_VERSION,
         "source_base": {
             "filename": SOURCE_BASE_NAME,
             "path": str(source_base_path),
             "size": source_base_path.stat().st_size,
             "sha256": sha256_file(source_base_path),
             "mode": "0444",
+            "boot_sector_sha256": boot_sector_sha,
         },
         "source_disk_qcow2": {
             "filename": SOURCE_QCOW_NAME,
@@ -312,7 +386,7 @@ def ensure_fixtures(force: bool = False) -> dict[str, Any]:
             "sha256": sha256_file(source_qcow_path),
             "mode": "0444",
         },
-        "note": "Source disk = exactly one qcow2 layer over the RAW source chassis; all inputs read-only.",
+        "note": "Source disk = exactly one qcow2 layer over the RAW source chassis; LBA0 is the GSB drill boot guest; all inputs read-only.",
     }
     config.SOURCE_MANIFEST.write_text(
         json.dumps(source_manifest, ensure_ascii=False, indent=2), encoding="utf-8"

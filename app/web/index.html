@@ -196,6 +196,74 @@
   code.inline { font-family: var(--mono); background: #eef1f6; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; }
   .loading-inline { color: var(--brand-dark); font-size: 13px; display: none; align-items: center; gap: 8px; }
   .loading-inline.show { display: inline-flex; }
+
+  /* ===== ④ 两轮重启试机 ===== */
+  .drill-card { border-top: 4px solid var(--brand); }
+  .product-list { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; }
+  .product-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px;
+    background: #fcfdff;
+  }
+  .product-row.latest { border-color: #bfe6cc; background: #f7fdf9; }
+  .product-main { flex: 1 1 320px; min-width: 260px; }
+  .product-name { font-weight: 700; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .product-meta { font-size: 12.4px; color: var(--muted); margin-top: 3px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn-drill {
+    appearance: none; border: none; cursor: pointer; background: var(--brand); color: #fff;
+    font-size: 13.5px; font-weight: 700; padding: 10px 18px; border-radius: 10px;
+    box-shadow: 0 5px 14px -6px rgba(79,70,229,.55); white-space: nowrap;
+  }
+  .btn-drill:hover { background: var(--brand-dark); }
+  .btn-drill:disabled { background: #9aa3c7; cursor: not-allowed; box-shadow: none; }
+  .btn-ghost {
+    appearance: none; cursor: pointer; background: #fff; color: var(--brand-dark);
+    border: 1.5px solid #c3c9f2; border-radius: 10px; font-size: 13px; font-weight: 700;
+    padding: 9px 16px;
+  }
+  .btn-ghost:hover { background: var(--brand-soft); }
+  .btn-ghost:disabled { color: #9aa3c7; border-color: var(--line); cursor: not-allowed; }
+  select.select {
+    padding: 9px 10px; border: 1.5px solid var(--line); border-radius: 10px;
+    font: 13.5px var(--mono); background: #fcfdff; color: var(--ink); outline: none;
+  }
+  select.select:focus { border-color: var(--brand); }
+  .drill-toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+  .drill-toolbar .field { margin-bottom: 0; }
+  .drill-verdict { border-radius: 12px; padding: 14px 18px; margin: 6px 0 14px; border: 1px solid; }
+  .drill-verdict.running, .drill-verdict.queued, .drill-verdict.cancelling { background: var(--brand-soft); border-color: #c7cbf2; }
+  .drill-verdict.passed { background: var(--ok-soft); border-color: #bfe6cc; }
+  .drill-verdict.failed, .drill-verdict.error { background: var(--bad-soft); border-color: #f3c2c2; }
+  .drill-verdict.cancelled { background: #eef1f6; border-color: var(--line); }
+  .drill-verdict h3 { margin: 0 0 6px; font-size: 15.5px; display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+  .drill-verdict pre.reason {
+    margin: 6px 0 0; font-family: inherit; font-size: 13px; white-space: pre-wrap;
+    word-break: break-word; line-height: 1.65;
+  }
+  .rounds-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .rounds-grid { grid-template-columns: 1fr; } }
+  .round-card { border: 1.5px solid var(--line); border-radius: 12px; padding: 13px 15px; background: #fcfdff; }
+  .round-card.passed { border-color: #bfe6cc; background: #f8fdf9; }
+  .round-card.failed, .round-card.timeout { border-color: #f3c2c2; background: #fff8f8; }
+  .round-card.running { border-color: #c7cbf2; background: #f8f9ff; }
+  .round-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .round-title { font-weight: 700; font-size: 13.8px; }
+  .round-sub { font-size: 12.2px; color: var(--muted); margin: 3px 0 8px; }
+  .serial-out {
+    background: #0f172a; color: #c9f7d8; border-radius: 9px; padding: 10px 12px;
+    font-family: var(--mono); font-size: 11.3px; line-height: 1.55;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+    margin: 8px 0 0; min-height: 54px;
+  }
+  .serial-out.dim { color: #94a3b8; }
+  .round-links { margin-top: 7px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .round-links a { font-size: 12px; color: var(--brand-dark); }
+  .drill-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; margin: 10px 0 4px; font-size: 12.5px; }
+  .drill-meta-grid .k { color: var(--muted); }
+  .drill-history-title { margin: 22px 0 8px; font-size: 15px; }
+  .drill-history-row { cursor: pointer; }
+  .drill-history-row.active td { background: var(--brand-soft); }
+  .mini-spinner { width: 13px; height: 13px; border: 2.5px solid rgba(79,70,229,.25); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
 </style>
 </head>
 <body>
@@ -282,11 +350,58 @@
       </div>
     </section>
   </div>
+
+  <!-- ============ ④ 两轮 QEMU 重启试机 ============ -->
+  <div class="card drill-card">
+    <h2><span class="step-no">4</span>重启试机：选一份已发布样例成品，QEMU x86 两轮启动</h2>
+    <p class="hint">
+      用 <code class="inline">qemu-system-x86_64</code> 软件模拟启动 x86 来宾：
+      <b>第 1 次启动（写入轮）</b>来宾把试机标记写入临时<b>演练盘</b>，经串口输出
+      <code class="inline">GSB-WRITE-CONFIRM</code> 确认后关机；页面等待 QEMU 进程退出后，
+      用<b>同一张演练盘</b>发起<b>第 2 次启动（读回轮）</b>，只有收到串口报告
+      <code class="inline">GSB-READBACK-MARKER</code> / <code class="inline">GSB-READBACK-OK</code>
+      才算通过。两轮都使用发起时选定的<b>差分盘 + RAW 底盘</b>，原始成品与底盘只读；
+      试机在后台进行，期间上方仍可照常生成、发布新成品；演练结束自动删除临时盘，仅保留报告与串口日志。
+    </p>
+
+    <div class="drill-toolbar">
+      <label class="field" for="drillTimeout">每轮启动超时
+        <select id="drillTimeout" class="select">
+          <option value="60">60 秒</option>
+          <option value="120" selected>120 秒（推荐）</option>
+          <option value="180">180 秒</option>
+          <option value="300">300 秒</option>
+        </select>
+      </label>
+      <button class="btn-ghost" id="quickGenDrillBtn" type="button">⚡ 生成 A 底盘可启动成品并立即试机</button>
+      <button class="btn-ghost" id="refreshProductsBtn" type="button">刷新成品列表</button>
+      <span class="note" id="drillEnvNote"></span>
+    </div>
+
+    <div class="product-list" id="productList">
+      <div class="last-empty">正在加载已发布成品…</div>
+    </div>
+
+    <div id="drillPanel" style="display:none"></div>
+
+    <h3 class="drill-history-title">最近演练记录（点击行查看报告与串口日志）</h3>
+    <div class="table-wrap">
+      <table class="history">
+        <thead>
+          <tr><th>时间</th><th>成品 / 底盘</th><th>第 1 次（写入）</th><th>第 2 次（读回）</th><th>总结果 / 失败轮次</th></tr>
+        </thead>
+        <tbody id="drillHistoryBody"><tr><td colspan="5" class="note">暂无演练记录</td></tr></tbody>
+      </table>
+    </div>
+  </div>
 </main>
 
 <footer>
-  服务端使用 <code class="inline">qemu-img create/convert/compare/info</code> 与
-  <code class="inline">qemu-io write -s</code> 生成并校验 qcow2 差分盘；源镜像与底盘均以只读方式打开。
+  生成流水线使用 <code class="inline">qemu-img create/convert/compare/info</code> 与
+  <code class="inline">qemu-io write -s</code> 生成并校验 qcow2 差分盘；重启试机使用
+  <code class="inline">qemu-system-x86_64</code>（TCG 软件模拟，无 KVM 也可运行）启动内置 512 字节
+  x86 引导来宾，经 COM1 串口完成「写入确认 → 关机 → 同盘读回报告」两轮协议。
+  源镜像、RAW 底盘与已发布成品全程只读，演练临时盘在结束后清理。
   校验口径：差分盘 + 选定底盘在接收目录内回读得到的 RAW，其 SHA-256 必须与源 qcow2 链展开的 RAW 完全相同（含被显式清零的块）。
 </footer>
 
@@ -295,7 +410,10 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { bases: [], selectedBase: null, last: null, attempts: [] };
+const state = {
+  bases: [], selectedBase: null, last: null, attempts: [],
+  products: [], drills: [], currentDrillId: null, drillTimer: null,
+};
 
 function fmtBytes(n) {
   if (n === null || n === undefined) return "—";
@@ -505,13 +623,26 @@ async function loadState() {
       fetch("/api/health"), fetch("/api/state"),
     ]);
     const health = await healthRes.json();
-    $("healthText").textContent = (health.qemu_version || "QEMU").split(",")[0] + " · 服务正常";
+    const qemuLabel = (health.qemu_system_version || health.qemu_version || "QEMU").split(",")[0];
+    $("healthText").textContent = qemuLabel + " · 服务正常";
     $("healthBadge").querySelector(".dot").classList.remove("off");
+    const envNote = $("drillEnvNote");
+    if (envNote) {
+      envNote.textContent = `模拟器：${health.qemu_system_available ? "qemu-system-x86_64 就绪" : "⚠️ qemu-system 不可用"} · 加速：${health.accel || "?"} · 引导宾客：${health.boot_guest_ready ? "已内置" : "缺失"}`;
+    }
     const s = await stateRes.json();
     state.bases = s.bases || [];
     state.last = s.last || null;
     state.attempts = s.attempts || [];
+    state.products = s.products || [];
+    state.drills = s.drills || [];
     renderBases(); renderLast(); renderHistory();
+    renderProducts(); renderDrillHistory();
+    // After a page (re)load, attach to the newest still-running drill.
+    if (!state.currentDrillId) {
+      const running = state.drills.find((d) => ["queued", "running", "cancelling"].includes(d.status));
+      if (running) openDrill(running.drill_id, true);
+    }
   } catch (e) {
     $("healthText").textContent = "无法连接服务";
     $("healthBadge").querySelector(".dot").classList.add("off");
@@ -559,6 +690,270 @@ $("generateBtn").addEventListener("click", async () => {
     btn.disabled = false;
     btn.textContent = "生成差分盘并回读校验";
     $("loadingInline").classList.remove("show");
+  }
+});
+
+// ===========================================================================
+// ④ Two-round QEMU boot drill
+// ===========================================================================
+function roundStatusBadge(status) {
+  const map = {
+    pending: ["gray", "等待"],
+    running: ["", "启动中…"],
+    passed: ["ok", "通过"],
+    failed: ["bad", "失败"],
+    timeout: ["bad", "超时"],
+    cancelled: ["gray", "已取消"],
+  };
+  const [cls, text] = map[status] || ["gray", status];
+  const spinner = status === "running" ? '<span class="mini-spinner"></span> ' : "";
+  return `<span class="badge ${cls}">${spinner}${text}</span>`;
+}
+
+function drillOverallBadge(status, failedRound) {
+  if (status === "passed") return '<span class="badge ok">✅ 两轮通过</span>';
+  if (status === "failed") return `<span class="badge bad">❌ 第 ${failedRound || "?"} 次启动失败</span>`;
+  if (status === "error") return '<span class="badge bad">演练异常</span>';
+  if (status === "cancelled") return '<span class="badge gray">已取消</span>';
+  return '<span class="badge"><span class="mini-spinner"></span> 演练进行中</span>';
+}
+
+function renderProducts() {
+  const box = $("productList");
+  if (!box) return;
+  if (!state.products.length) {
+    box.innerHTML = '<div class="last-empty">还没有已发布成品。请先用上方 ①–③ 生成一次成功的差分盘（或点下方「⚡ 生成 A 底盘可启动成品并立即试机」）；启动时服务也会自动预置一份 A 底盘样例。</div>';
+    return;
+  }
+  const latestId = state.last && state.last.attempt_id;
+  box.innerHTML = state.products.map((p) => {
+    const b = p.base || {};
+    const d = p.diff || {};
+    const isLatest = p.product_id === latestId;
+    return `
+    <div class="product-row ${isLatest ? "latest" : ""}" data-product="${escapeHtml(p.product_id)}">
+      <div class="product-main">
+        <div class="product-name">
+          ${escapeHtml(p.name || p.product_id)}
+          ${p.bootable ? '<span class="badge ok">可启动 · 试机协议 v1</span>' : '<span class="badge warn">未标记可启动</span>'}
+          ${isLatest ? '<span class="badge a">最新发布</span>' : ""}
+        </div>
+        <div class="product-meta">
+          <span class="mono">🆔 ${escapeHtml(p.product_id)}</span>
+          <span>· ${fmtTime(p.created_at)}</span>
+        </div>
+        <div class="product-meta">
+          <span class="mono">📄 ${escapeHtml(b.filename || "—")}</span>
+          <span>底盘 SHA ${escapeHtml(shortSha(b.sha256 || ""))}</span>
+          <span>· 差分 ${fmtBytes(d.download_bytes)} / ${d.changed_blocks ?? 0} 块</span>
+          <a href="${escapeHtml(p.download_url || ("/api/products/" + encodeURIComponent(p.product_id) + "/download"))}" target="_blank" style="color:var(--brand-dark)">下载差分盘</a>
+        </div>
+      </div>
+      <button class="btn-drill" type="button" data-drill="${escapeHtml(p.product_id)}">▶ 开始两轮试机</button>
+    </div>`;
+  }).join("");
+  box.querySelectorAll("button[data-drill]").forEach((btn) => {
+    btn.addEventListener("click", () => startDrill(btn.dataset.drill, btn));
+  });
+}
+
+function renderDrillHistory() {
+  const body = $("drillHistoryBody");
+  if (!body) return;
+  if (!state.drills.length) {
+    body.innerHTML = '<tr><td colspan="5" class="note">暂无演练记录</td></tr>';
+    return;
+  }
+  body.innerHTML = state.drills.map((d) => {
+    const r1 = (d.rounds || [])[0] || {};
+    const r2 = (d.rounds || [])[1] || {};
+    const active = state.currentDrillId === d.drill_id ? ' class="drill-history-row active"' : ' class="drill-history-row"';
+    const base = d.base || {};
+    return `<tr${active} data-drill-id="${escapeHtml(d.drill_id)}">
+      <td class="mono" style="white-space:nowrap">${fmtTime(d.created_at)}</td>
+      <td><span class="mono">${escapeHtml(base.filename || "—")}</span><div class="hist-reason">${escapeHtml(String(d.product_id || "").slice(0, 24))}</div></td>
+      <td>${roundStatusBadge(r1.status)}</td>
+      <td>${roundStatusBadge(r2.status)}</td>
+      <td>${drillOverallBadge(d.status, d.failed_round)}${d.status === "failed" ? `<div class="hist-reason">${escapeHtml((d.reason || "").split("\n")[0].slice(0, 120))}</div>` : ""}</td>
+    </tr>`;
+  }).join("");
+  body.querySelectorAll("tr[data-drill-id]").forEach((tr) => {
+    tr.addEventListener("click", () => openDrill(tr.dataset.drillId, false));
+  });
+}
+
+function serialBlock(rnd) {
+  const text = rnd.serial_text || "";
+  const cls = "serial-out" + (text ? "" : " dim");
+  const shown = text || "（暂无串口输出 —— QEMU 启动后这里会实时显示来宾 COM1 日志）";
+  const logUrl = `/api/drills/${encodeURIComponent(state.currentDrillId)}/serial/${rnd.round}`;
+  return `
+    <div class="round-card ${rnd.status === "passed" ? "passed" : (rnd.status === "failed" || rnd.status === "timeout") ? "failed" : rnd.status === "running" ? "running" : ""}">
+      <div class="round-head">
+        <div class="round-title">${rnd.round === 1 ? "①" : "②"} ${escapeHtml(rnd.title || "")}</div>
+        ${roundStatusBadge(rnd.status)}
+      </div>
+      <div class="round-sub">
+        阶段：${rnd.phase === "write" ? "写入试机标记" : "读回磁盘标记"}
+        ${rnd.duration_ms != null ? `· 耗时 ${(rnd.duration_ms / 1000).toFixed(2)} s` : ""}
+        ${rnd.qemu_returncode != null ? `· QEMU 退出码 ${rnd.qemu_returncode}` : ""}
+      </div>
+      <pre class="${cls}">${escapeHtml(shown)}</pre>
+      ${rnd.detail ? `<div class="hist-reason" style="margin-top:6px">${escapeHtml(rnd.detail)}</div>` : ""}
+      <div class="round-links">
+        <a href="${logUrl}" target="_blank">查看完整串口日志 ↗</a>
+      </div>
+    </div>`;
+}
+
+function renderDrill(d) {
+  const panel = $("drillPanel");
+  if (!d) { panel.style.display = "none"; return; }
+  panel.style.display = "block";
+  state.currentDrillId = d.drill_id;
+  const running = ["queued", "running", "cancelling"].includes(d.status);
+  const verdictCls = d.status || "queued";
+  let title = "";
+  if (d.status === "passed") {
+    title = "✅ 试机通过：两次启动协议完整，重启后标记读回一致";
+  } else if (d.status === "failed") {
+    const where = d.failed_round === 1 ? "第 1 次启动（写入轮）" : d.failed_round === 2 ? "第 2 次启动（读回轮）" : "启动";
+    const kind = d.failure_kind === "timeout" ? "超时" : d.failure_kind === "bad_marker" ? "标记不匹配" : "缺少预期标记";
+    title = `❌ 试机未通过：失败发生在${where}（${kind}）`;
+  } else if (d.status === "error") {
+    title = "❌ 演练编排异常（未进入完整两轮流程）";
+  } else if (d.status === "cancelled") {
+    title = "演练已取消";
+  } else {
+    title = `⏳ 演练进行中（${d.status === "queued" ? "排队" : "QEMU 启动中"}）…`;
+  }
+  const reason = d.reason ? `<pre class="reason">${escapeHtml(d.reason)}</pre>` : "";
+  const b = d.base || {}, m = d.marker || {}, c = d.cleanup || {};
+  const cancelBtn = running
+    ? `<button class="btn-ghost" id="cancelDrillBtn" type="button" style="margin-top:10px">■ 取消本次演练</button>` : "";
+  const cleanupLine = c ? `<span class="k">临时盘清理：</span>${(c.disk_files_removed || []).length ? "已删除 " + escapeHtml((c.disk_files_removed || []).join(", ")) : "无临时盘残留"}（报告与串口日志保留）` : "";
+  panel.innerHTML = `
+    <div class="drill-verdict ${verdictCls}">
+      <h3>${title} ${drillOverallBadge(d.status, d.failed_round)}</h3>
+      ${reason}
+      <div class="drill-meta-grid">
+        <div><span class="k">演练编号：</span><span class="mono">${escapeHtml(d.drill_id)}</span></div>
+        <div><span class="k">成品：</span><span class="mono">${escapeHtml(d.product_id || "")}</span></div>
+        <div><span class="k">差分盘 + 底盘：</span><span class="mono">${escapeHtml((d.chain || {}).product_diff || "diff.qcow2")} → ${escapeHtml(b.filename || "?")}</span></div>
+        <div><span class="k">标记：</span><span class="mono">LBA ${m.lba ?? "?"} / ${escapeHtml(m.magic || "")}</span></div>
+        <div><span class="k">每轮超时：</span>${d.round_timeout_seconds} s · 加速 ${escapeHtml(d.accel || "?")}</div>
+        <div>${cleanupLine}</div>
+      </div>
+      ${cancelBtn}
+    </div>
+    <div class="rounds-grid">
+      ${serialBlock((d.rounds || [])[0] || { round: 1 })}
+      ${serialBlock((d.rounds || [])[1] || { round: 2 })}
+    </div>`;
+  const cancelBtnEl = $("cancelDrillBtn");
+  if (cancelBtnEl) cancelBtnEl.addEventListener("click", () => cancelDrill(d.drill_id));
+  renderDrillHistory();
+}
+
+function stopDrillPolling() {
+  if (state.drillTimer) { clearInterval(state.drillTimer); state.drillTimer = null; }
+}
+
+async function pollDrill(id) {
+  try {
+    const res = await fetch(`/api/drills/${encodeURIComponent(id)}`);
+    if (!res.ok) return;
+    const d = await res.json();
+    renderDrill(d);
+    if (!["queued", "running", "cancelling"].includes(d.status)) {
+      stopDrillPolling();
+      await loadState();
+    }
+  } catch (e) { /* keep polling */ }
+}
+
+function watchDrill(id) {
+  stopDrillPolling();
+  pollDrill(id);
+  state.drillTimer = setInterval(() => pollDrill(id), 1500);
+}
+
+async function openDrill(id, autoWatch) {
+  try {
+    const res = await fetch(`/api/drills/${encodeURIComponent(id)}`);
+    if (!res.ok) { toast("演练记录不存在"); return; }
+    const d = await res.json();
+    renderDrill(d);
+    if (autoWatch && ["queued", "running", "cancelling"].includes(d.status)) watchDrill(id);
+    else stopDrillPolling();
+    $("drillPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { toast("加载演练报告失败：" + e); }
+}
+
+async function startDrill(productId, btn) {
+  const timeout = Number($("drillTimeout").value) || 120;
+  if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
+  try {
+    const res = await fetch("/api/drills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, round_timeout_seconds: timeout }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.detail || ("启动试机失败 HTTP " + res.status));
+      return;
+    }
+    toast("两轮试机已在后台开始");
+    renderDrill(data);
+    watchDrill(data.drill_id);
+    $("drillPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    toast("启动试机请求失败：" + e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "▶ 开始两轮试机"; }
+  }
+}
+
+async function cancelDrill(id) {
+  try {
+    await fetch(`/api/drills/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+    toast("已请求取消演练");
+    pollDrill(id);
+  } catch (e) { toast("取消失败：" + e); }
+}
+
+$("refreshProductsBtn").addEventListener("click", async () => {
+  await loadState();
+  toast("成品与演练列表已刷新");
+});
+
+$("quickGenDrillBtn").addEventListener("click", async () => {
+  const btn = $("quickGenDrillBtn");
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "正在生成 A 底盘可启动成品…";
+  try {
+    const res = await fetch("/api/migrations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base_filename: "chassis-sample-a.raw", limit_bytes: 64 * 1024 * 1024 }),
+    });
+    const m = await res.json();
+    if (!res.ok || m.status !== "success") {
+      renderResult(m && m.status ? m : { status: "error", reason: m.detail || ("HTTP " + res.status), base: { filename: "chassis-sample-a.raw" }, limit_bytes: 64 * 1024 * 1024 });
+      await loadState();
+      toast("样例生成未成功，请看上方结果");
+      return;
+    }
+    await loadState();
+    toast("可启动成品已发布，自动开始两轮试机");
+    await startDrill(m.attempt_id, null);
+  } catch (e) {
+    toast("生成/试机失败：" + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
   }
 });
 

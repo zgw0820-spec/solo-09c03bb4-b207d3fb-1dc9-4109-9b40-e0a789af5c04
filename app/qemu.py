@@ -60,6 +60,20 @@ def qemu_img_version() -> str:
         return f"qemu-img unavailable ({exc})"
 
 
+@lru_cache(maxsize=1)
+def qemu_system_version() -> str:
+    """First version line of the full x86 system emulator used by the drill."""
+    try:
+        proc = _run([config.QEMU_SYSTEM, "--version"], timeout=30)
+        return proc.stdout.splitlines()[0].strip()
+    except Exception as exc:  # pragma: no cover - environment diagnostic
+        return f"qemu-system unavailable ({exc})"
+
+
+def qemu_system_available() -> bool:
+    return "unavailable" not in qemu_system_version()
+
+
 def image_info_json(path: str | Path) -> dict[str, Any]:
     """``qemu-img info --output=json`` for one image."""
     proc = _run([config.QEMU_IMG, "info", "--output=json", str(path)])
@@ -72,12 +86,18 @@ def create_overlay(
     size_bytes: int,
     cluster_size: int,
     cwd: str | Path,
+    backing_format: str = "raw",
 ) -> None:
     """Create a qcow2 overlay whose backing file is stored as the *bare*
     ``backing_name`` (resolved next to the overlay at read time).
 
-    ``cwd`` is the receiving directory so that the backing filename recorded
-    in the qcow2 is exactly the chassis file name, with no absolute path.
+    ``cwd`` is the working directory so that the backing filename recorded in
+    the qcow2 is exactly the backing file name, with no absolute path.
+
+    ``backing_format`` is the format of the backing image (``raw`` for the
+    migration chassis, ``qcow2`` when the overlay layers on a product diff
+    that is itself qcow2).  It is recorded as ``backing-filename-format``
+    and QEMU honours it when opening the chain.
     """
     _run(
         [
@@ -88,7 +108,7 @@ def create_overlay(
             "-b",
             backing_name,
             "-F",
-            "raw",
+            backing_format,
             "-o",
             f"cluster_size={cluster_size}",
             diff_name,

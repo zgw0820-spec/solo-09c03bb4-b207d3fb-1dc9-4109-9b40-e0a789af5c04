@@ -134,6 +134,12 @@ def _promote(diff_path: Path, meta: dict[str, Any]) -> None:
         "download_name": f"migration-diff-{Path(base['filename']).stem}.qcow2",
     }
     store.publish_last_artifact(artifact, diff_path)
+    # Every verified success also becomes a stable, selectable published
+    # sample product that the two-round QEMU boot drill can target.
+    try:
+        store.publish_product(artifact, diff_path)
+    except Exception:  # noqa: BLE001 - catalogue failure must not undo publish
+        log.exception("failed to register product catalogue entry for %s", meta["attempt_id"])
 
 
 def run_migration(base_filename: str, limit_bytes: int) -> dict[str, Any]:

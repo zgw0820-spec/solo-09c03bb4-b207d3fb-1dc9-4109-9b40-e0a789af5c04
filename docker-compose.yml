@@ -6,13 +6,22 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # All generated images, job work dirs and the last-good artifact live
-      # in the persisted volume.
+      # All generated images, job work dirs, published products and drill
+      # workspaces live in the persisted volume.
       DATA_DIR: /data
       QEMU_IMG: qemu-img
       QEMU_IO: qemu-io
+      # Full x86 emulator installed by the Dockerfile (Debian qemu-system-x86).
+      QEMU_SYSTEM: qemu-system-x86_64
+      # auto -> KVM when /dev/kvm is available, otherwise TCG software emulation.
+      QEMU_ACCEL: auto
+      # Per-round boot watchdog seconds for the two-round drill (UI can narrow).
+      GSB_DRILL_ROUND_TIMEOUT: "120"
     volumes:
       # Host ./data holds the two receiver sample RAW chassis, the read-only
-      # source chain, per-attempt receive directories and the last artifact.
+      # source chain, published products, drill reports and the last artifact.
       - ./data:/data
     restart: unless-stopped
+    # To use hardware virtualisation when the host exposes KVM, uncomment:
+    # devices:
+    #   - /dev/kvm:/dev/kvm
