@@ -1,0 +1,8 @@
+# Runtime data (generated fixture images, jobs, artifacts)
+/data/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.tmp

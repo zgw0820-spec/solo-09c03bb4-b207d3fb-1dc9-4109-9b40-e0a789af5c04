@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>异地机房差分盘迁移工作台 · QEMU qcow2</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%234f46e5'/%3E%3Cpath d='M3 5h10v2H3zm0 4h7v2H3z' fill='white'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #172033;
+    --muted: #5d6b85;
+    --line: #e2e7f0;
+    --brand: #4f46e5;
+    --brand-dark: #4338ca;
+    --brand-soft: #eef0ff;
+    --ok: #15803d;
+    --ok-soft: #e7f6ec;
+    --warn: #b45309;
+    --warn-soft: #fdf3e3;
+    --bad: #b91c1c;
+    --bad-soft: #fdecec;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 8px 24px -12px rgba(16, 24, 40, .18);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  header.topbar {
+    background: linear-gradient(120deg, #1e1b4b 0%, #3730a3 55%, #4f46e5 100%);
+    color: #fff;
+    padding: 22px 28px;
+  }
+  .topbar-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+  .topbar h1 { margin: 0; font-size: 21px; letter-spacing: .5px; }
+  .topbar .sub { margin-top: 4px; color: #c7d2fe; font-size: 13px; }
+  .health {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
+    border-radius: 999px; padding: 6px 14px; font-size: 12.5px; color: #e0e7ff;
+    font-family: var(--mono);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,.25); }
+  .dot.off { background: #f87171; box-shadow: 0 0 0 3px rgba(248,113,113,.25); }
+  main { max-width: 1180px; margin: 22px auto 60px; padding: 0 20px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 18px; align-items: start; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 20px 22px; margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 16.5px; display: flex; align-items: center; gap: 9px; }
+  .step-no {
+    display: inline-flex; width: 24px; height: 24px; border-radius: 8px;
+    background: var(--brand); color: #fff; font-size: 13px; font-weight: 700;
+    align-items: center; justify-content: center; flex: none;
+  }
+  .card .hint { color: var(--muted); font-size: 12.8px; margin: 0 0 14px; }
+  .base-list { display: flex; flex-direction: column; gap: 12px; }
+  .base-card {
+    position: relative; display: block; border: 1.5px solid var(--line); border-radius: 12px;
+    padding: 14px 16px 14px 18px; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s;
+    background: #fcfdff;
+  }
+  .base-card:hover { border-color: #b7bcf5; background: #f8f9ff; }
+  .base-card.selected { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+  .base-card input { position: absolute; opacity: 0; pointer-events: none; }
+  .base-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .radio {
+    width: 18px; height: 18px; border-radius: 50%; border: 2px solid #b6bfd4; flex: none; position: relative;
+  }
+  .base-card.selected .radio { border-color: var(--brand); }
+  .base-card.selected .radio::after {
+    content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--brand);
+  }
+  .base-label { font-weight: 700; font-size: 14.5px; }
+  .badge { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .badge.a { background: var(--ok-soft); color: var(--ok); }
+  .badge.b { background: var(--warn-soft); color: var(--warn); }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .badge.gray { background: #eef1f6; color: var(--muted); }
+  .meta-line { margin-top: 8px; display: flex; align-items: flex-start; gap: 8px; font-size: 12.6px; color: var(--muted); flex-wrap: wrap; }
+  .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  .sha-box {
+    display: inline-flex; align-items: center; gap: 6px; background: #f1f4fa; border: 1px solid var(--line);
+    border-radius: 7px; padding: 3px 8px; max-width: 100%;
+  }
+  .sha-box .sha { user-select: all; }
+  button.copy {
+    border: none; background: transparent; color: var(--brand); cursor: pointer;
+    font-size: 12px; padding: 0 2px; flex: none; font-family: inherit;
+  }
+  button.copy:hover { text-decoration: underline; }
+  .base-desc { margin: 8px 0 0; font-size: 12.8px; color: var(--muted); }
+  label.field { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+  .limit-row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .limit-input-wrap { flex: 1 1 260px; position: relative; }
+  #limitBytes {
+    width: 100%; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 10px;
+    font: 15px var(--mono); color: var(--ink); background: #fcfdff; outline: none;
+  }
+  #limitBytes:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+  .limit-unit { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12.5px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip {
+    border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px;
+    padding: 5px 13px; font-size: 12.5px; cursor: pointer; transition: all .12s; font-family: var(--mono);
+  }
+  .chip:hover { border-color: var(--brand); color: var(--brand); }
+  .chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .limit-help { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  .limit-help b { color: var(--brand-dark); font-family: var(--mono); }
+  .actions { margin-top: 18px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .btn-primary {
+    appearance: none; border: none; cursor: pointer; background: var(--brand); color: #fff;
+    font-size: 15px; font-weight: 700; padding: 13px 26px; border-radius: 11px;
+    box-shadow: 0 6px 18px -6px rgba(79,70,229,.55); transition: background .15s, transform .05s;
+  }
+  .btn-primary:hover { background: var(--brand-dark); }
+  .btn-primary:active { transform: translateY(1px); }
+  .btn-primary:disabled { background: #9aa3c7; cursor: not-allowed; box-shadow: none; }
+  .btn-download {
+    display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+    background: var(--ok); color: #fff; font-weight: 700; font-size: 14.5px;
+    padding: 12px 22px; border-radius: 11px; box-shadow: 0 6px 18px -8px rgba(21,128,61,.6);
+  }
+  .btn-download:hover { background: #166534; }
+  .spinner {
+    width: 16px; height: 16px; border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff;
+    border-radius: 50%; animation: spin .8s linear infinite; display: inline-block;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .demo-guide {
+    background: #f8f9ff; border: 1px dashed #c3c9f2; border-radius: 12px;
+    padding: 13px 16px; font-size: 12.8px; color: #3b3f66; margin-bottom: 18px;
+  }
+  .demo-guide b { color: var(--brand-dark); }
+  .demo-guide ol { margin: 6px 0 0; padding-left: 20px; }
+  .demo-guide li { margin: 2px 0; }
+  .result { display: none; }
+  .result.show { display: block; animation: rise .25s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .verdict { border-radius: 12px; padding: 15px 18px; margin-bottom: 14px; border: 1px solid; }
+  .verdict.success { background: var(--ok-soft); border-color: #bfe6cc; }
+  .verdict.rejected_limit { background: var(--warn-soft); border-color: #f2d9ae; }
+  .verdict.rejected_verify, .verdict.error { background: var(--bad-soft); border-color: #f3c2c2; }
+  .verdict h3 { margin: 0 0 6px; font-size: 15.5px; display: flex; gap: 8px; align-items: center; }
+  .verdict p { margin: 0; font-size: 13.2px; }
+  .checks { display: flex; flex-direction: column; gap: 7px; margin: 12px 0 4px; }
+  .check { display: flex; gap: 9px; align-items: flex-start; font-size: 13.2px; }
+  .check .ic { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #fff; }
+  .check.pass .ic { background: var(--ok); }
+  .check.fail .ic { background: var(--bad); }
+  .kv { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  .kv th, .kv td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .kv th { width: 150px; color: var(--muted); font-weight: 600; white-space: nowrap; background: #fafbfe; }
+  .kv td .mono { font-size: 11.8px; }
+  details.tech { margin-top: 12px; }
+  details.tech summary { cursor: pointer; font-size: 12.8px; color: var(--brand-dark); font-weight: 600; }
+  pre.tech-out {
+    background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 12px 14px;
+    font-family: var(--mono); font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    max-height: 260px; overflow-y: auto;
+  }
+  .last-card { border-left: 4px solid var(--ok); }
+  .last-empty { color: var(--muted); font-size: 13px; background: #fafbfe; border: 1px dashed var(--line); border-radius: 10px; padding: 16px; text-align: center; }
+  .last-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+  .last-title { font-weight: 700; font-size: 14.5px; }
+  .last-meta { margin-top: 10px; display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .last-meta .row { display: flex; gap: 8px; align-items: flex-start; font-size: 12.8px; flex-wrap: wrap; }
+  .last-meta .k { color: var(--muted); flex: none; width: 132px; }
+  .last-actions { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .note { font-size: 12px; color: var(--muted); }
+  table.history { width: 100%; border-collapse: collapse; font-size: 12.6px; }
+  table.history th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 8px; border-bottom: 1.5px solid var(--line); white-space: nowrap; }
+  table.history td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.history tr:hover td { background: #fafbff; }
+  .hist-reason { color: var(--muted); font-size: 12px; margin-top: 3px; max-width: 340px; }
+  .table-wrap { overflow-x: auto; }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px);
+    background: #111827; color: #fff; padding: 10px 20px; border-radius: 10px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50;
+    box-shadow: 0 10px 30px rgba(0,0,0,.3);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 20px 40px; color: var(--muted); font-size: 12px; }
+  code.inline { font-family: var(--mono); background: #eef1f6; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; }
+  .loading-inline { color: var(--brand-dark); font-size: 13px; display: none; align-items: center; gap: 8px; }
+  .loading-inline.show { display: inline-flex; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div>
+      <h1>异地机房 · 关机虚拟机差分盘迁移工作台</h1>
+      <div class="sub">FastAPI + QEMU（qcow2 差分）｜源链：一层 qcow2 + RAW 底盘，输入镜像全程只读｜回读逐字节校验后才发布下载</div>
+    </div>
+    <div class="health" id="healthBadge"><span class="dot off"></span><span id="healthText">正在连接服务…</span></div>
+  </div>
+</header>
+
+<main>
+  <div class="demo-guide">
+    <b>建议的演示路径（两份目标底盘都可试）：</b>
+    <ol>
+      <li>选 <b>样例底盘 A（同源模板）</b>，上限保持 <code class="inline">5 MiB</code>，点生成 → 差分盘约 1 MiB，回读 SHA-256 与源盘一致，获得下载。</li>
+      <li>改选 <b>样例底盘 B（旧版异源）</b>，上限仍为 <code class="inline">5 MiB</code> → 差分盘约 10 MiB 以上，<b>因超限被拒绝</b>；页面说明原因，且上方/下方「上次成品」仍是 A，下载不受影响。</li>
+      <li>把上限调到 <code class="inline">20 MiB</code> 再试 B → 回读相符且未超限，新成品切换为 B，配套底盘 SHA-256 同步更新。</li>
+    </ol>
+  </div>
+
+  <div class="grid">
+    <!-- ============ 左：操作区 ============ -->
+    <section>
+      <div class="card">
+        <h2><span class="step-no">1</span>选择接收端的样例 RAW 底盘</h2>
+        <p class="hint">底盘文件已在接收目录中待命；差分 qcow2 将以所选底盘为 backing file，回读时只依赖它。</p>
+        <div class="base-list" id="baseList">
+          <div class="last-empty">正在加载底盘清单…</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step-no">2</span>填写传输字节上限</h2>
+        <p class="hint">上限针对<b>差分盘文件的实际下载字节数</b>（HTTP Content-Length / 文件大小）。回读相符且实际字节 ≤ 上限才会发布新下载。</p>
+        <label class="field" for="limitBytes">传输字节上限（字节）</label>
+        <div class="limit-row">
+          <div class="limit-input-wrap">
+            <input id="limitBytes" type="number" min="1" step="1" value="5242880" inputmode="numeric" />
+            <span class="limit-unit">bytes</span>
+          </div>
+        </div>
+        <div class="presets" id="presets">
+          <button class="chip" data-bytes="1048576">1 MiB</button>
+          <button class="chip" data-bytes="2097152">2 MiB</button>
+          <button class="chip active" data-bytes="5242880">5 MiB</button>
+          <button class="chip" data-bytes="20971520">20 MiB</button>
+          <button class="chip" data-bytes="104857600">100 MiB</button>
+        </div>
+        <div class="limit-help">当前上限 = <b id="limitHuman">5,242,880 B（5.00 MiB）</b></div>
+        <div class="actions">
+          <button class="btn-primary" id="generateBtn">生成差分盘并回读校验</button>
+          <span class="loading-inline" id="loadingInline"><span class="spinner"></span>QEMU 正在转换源链、比对块、写入差分并回读…</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>尝试记录</h2>
+        <p class="hint">每次提交都会留档；失败尝试不会覆盖上次成功成品。</p>
+        <div class="table-wrap">
+          <table class="history">
+            <thead>
+              <tr><th>时间</th><th>底盘</th><th>上限</th><th>差分实际字节</th><th>结果</th></tr>
+            </thead>
+            <tbody id="historyBody"><tr><td colspan="5" class="note">暂无记录</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 右：结果 + 上次成品 ============ -->
+    <section>
+      <div class="card" id="resultCard" style="display:none">
+        <h2><span class="step-no">3</span>本次生成与校验结果</h2>
+        <div class="result" id="resultPanel"></div>
+      </div>
+
+      <div class="card last-card">
+        <h2>上次可用成品（回读相符且未超限）</h2>
+        <p class="hint">任何失败的新尝试都不会替换这里的成品与底盘说明；下载链接始终指向它。</p>
+        <div id="lastBox"><div class="last-empty">尚无成功成品 —— 请先完成一次生成。</div></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  服务端使用 <code class="inline">qemu-img create/convert/compare/info</code> 与
+  <code class="inline">qemu-io write -s</code> 生成并校验 qcow2 差分盘；源镜像与底盘均以只读方式打开。
+  校验口径：差分盘 + 选定底盘在接收目录内回读得到的 RAW，其 SHA-256 必须与源 qcow2 链展开的 RAW 完全相同（含被显式清零的块）。
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { bases: [], selectedBase: null, last: null, attempts: [] };
+
+function fmtBytes(n) {
+  if (n === null || n === undefined) return "—";
+  n = Number(n);
+  if (!Number.isFinite(n)) return "—";
+  if (n < 1024) return n.toLocaleString("en-US") + " B";
+  const units = ["KiB", "MiB", "GiB"];
+  let v = n / 1024, u = 0;
+  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+  return n.toLocaleString("en-US") + " B（" + v.toFixed(2) + " " + units[u] + "）";
+}
+function fmtTime(iso) {
+  if (!iso) return "—";
+  return String(iso).replace("T", " ").slice(0, 19);
+}
+function shortSha(s) { return s ? s.slice(0, 12) + "…" + s.slice(-8) : "—"; }
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._timer); toast._timer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); }
+    else {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    toast("已复制 SHA-256");
+  } catch (e) { toast("复制失败，请手动选择"); }
+}
+function shaBox(sha) {
+  return `<span class="sha-box mono"><span class="sha" title="${escapeHtml(sha)}">${escapeHtml(shortSha(sha))}</span>` +
+    `<button class="copy" data-copy="${escapeHtml(sha)}" type="button">复制</button></span>`;
+}
+
+function renderBases() {
+  const box = $("baseList");
+  if (!state.bases.length) { box.innerHTML = '<div class="last-empty">未发现底盘清单，请确认服务已完成初始化。</div>'; return; }
+  if (!state.selectedBase && state.bases.length) state.selectedBase = state.bases[0].filename;
+  box.innerHTML = state.bases.map((b) => {
+    const selected = b.filename === state.selectedBase;
+    const badge = b.variant === "alpha-same-template"
+      ? '<span class="badge a">同源 · 小差分</span>'
+      : '<span class="badge b">异源 · 大差分</span>';
+    return `
+    <label class="base-card ${selected ? "selected" : ""}" data-base="${escapeHtml(b.filename)}">
+      <input type="radio" name="base" value="${escapeHtml(b.filename)}" ${selected ? "checked" : ""} />
+      <div class="base-head">
+        <span class="radio"></span>
+        <span class="base-label">${escapeHtml(b.label || b.filename)}</span>
+        ${badge}
+      </div>
+      <div class="meta-line">
+        <span class="mono">📄 ${escapeHtml(b.filename)}</span>
+        <span>· ${fmtBytes(b.size)}</span>
+      </div>
+      <div class="meta-line">配套底盘 SHA-256：${shaBox(b.sha256)}</div>
+      <p class="base-desc">${escapeHtml(b.description || "")}</p>
+    </label>`;
+  }).join("");
+  box.querySelectorAll(".base-card").forEach((card) => {
+    card.addEventListener("click", (ev) => {
+      if (ev.target.closest("button.copy")) return;
+      state.selectedBase = card.dataset.base;
+      renderBases();
+    });
+  });
+  box.querySelectorAll("button.copy").forEach((btn) =>
+    btn.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); copyText(btn.dataset.copy); }));
+}
+
+function statusBadge(status) {
+  const map = {
+    success: ['ok', "成功 · 已发布下载"],
+    rejected_limit: ['warn', "超限 · 未发布"],
+    rejected_verify: ['bad', "回读不符 · 未发布"],
+    rejected_chain: ['bad', "链校验失败 · 未发布"],
+    error: ['bad', "生成异常"],
+    running: ['gray', "进行中"],
+  };
+  const [cls, text] = map[status] || ['gray', status];
+  return `<span class="badge ${cls}">${text}</span>`;
+}
+
+function renderLast() {
+  const box = $("lastBox");
+  const last = state.last;
+  if (!last) { box.innerHTML = '<div class="last-empty">尚无成功成品 —— 请先完成一次生成。</div>'; return; }
+  const d = last.diff || {}, v = last.verify || {}, b = last.base || {};
+  box.innerHTML = `
+    <div class="last-head">
+      <div>
+        <div class="last-title">${escapeHtml(b.label || b.filename || "—")} ${statusBadge("success")}</div>
+        <div class="note" style="margin-top:4px">成品编号 ${escapeHtml(last.attempt_id || "—")} · ${fmtTime(last.created_at)}</div>
+      </div>
+      <a class="btn-download" href="/download/last" download="${escapeHtml(last.download_name || "migration-diff.qcow2")}">
+        ⬇ 下载差分盘（${fmtBytes(d.download_bytes)}）
+      </a>
+    </div>
+    <div class="last-meta">
+      <div class="row"><span class="k">配套底盘文件名</span><span class="mono">📄 ${escapeHtml(b.filename || "—")}</span></div>
+      <div class="row"><span class="k">配套底盘 SHA-256</span>${shaBox(b.sha256 || "")}</div>
+      <div class="row"><span class="k">差分盘实际下载字节</span><b class="mono">${(d.download_bytes ?? 0).toLocaleString("en-US")} 字节</b>
+        <span class="note">（${fmtBytes(d.download_bytes)}；qcow2 占盘 ${fmtBytes(d.allocated_disk_bytes)}）</span></div>
+      <div class="row"><span class="k">回读校验</span>
+        <span class="badge ok">SHA-256 与源盘一致</span>
+        <span class="mono" style="font-size:11px">${escapeHtml(shortSha(v.readback_sha256))}</span></div>
+      <div class="row"><span class="k">传输上限</span><span class="mono">${(last.limit_check?.limit_bytes ?? 0).toLocaleString("en-US")} B</span>
+        <span class="badge ok">未超限（余 ${fmtBytes(last.limit_check?.headroom_bytes)}）</span></div>
+    </div>`;
+  box.querySelectorAll("button.copy").forEach((btn) =>
+    btn.addEventListener("click", () => copyText(btn.dataset.copy)));
+}
+
+function renderHistory() {
+  const body = $("historyBody");
+  if (!state.attempts.length) { body.innerHTML = '<tr><td colspan="5" class="note">暂无记录</td></tr>'; return; }
+  body.innerHTML = state.attempts.map((a) => {
+    const lim = a.limit_bytes ? fmtBytes(a.limit_bytes) : "—";
+    const actual = a.diff && a.diff.download_bytes != null ? fmtBytes(a.diff.download_bytes) : "—";
+    const reason = a.reason ? `<div class="hist-reason">${escapeHtml(a.reason)}</div>` : "";
+    return `<tr>
+      <td class="mono" style="white-space:nowrap">${fmtTime(a.created_at)}</td>
+      <td><span class="mono">${escapeHtml(a.base?.filename || "—")}</span></td>
+      <td class="mono">${lim}</td>
+      <td class="mono">${actual}</td>
+      <td>${statusBadge(a.status)}${reason}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderResult(m) {
+  const card = $("resultCard"), panel = $("resultPanel");
+  card.style.display = "block";
+  const ok = m.status === "success";
+  const cls = ok ? "success" : (m.status === "rejected_limit" ? "rejected_limit" : m.status === "error" ? "error" : "rejected_verify");
+  const title = ok ? "✅ 生成成功：回读相符且未超限，新下载已发布"
+    : m.status === "rejected_limit" ? "⚠️ 回读相符，但超出字节上限：本次不发布新下载"
+    : m.status === "error" ? "❌ 生成过程异常" : "❌ 回读校验未通过：本次不发布新下载";
+  const v = m.verify || {}, d = m.diff || {}, lc = m.limit_check || {};
+  const checks = `
+    <div class="checks">
+      <div class="check ${v.hash_match ? "pass" : "fail"}"><span class="ic">${v.hash_match ? "✓" : "✕"}</span>
+        <div>回读 RAW 与源盘展开 RAW 的 <b>SHA-256 完全一致</b>（含已清零块）</div></div>
+      <div class="check ${v.qemu_compare_ok ? "pass" : "fail"}"><span class="ic">${v.qemu_compare_ok ? "✓" : "✕"}</span>
+        <div><code class="inline">qemu-img compare</code> 判定两张 RAW 相同</div></div>
+      <div class="check ${v.chain_ok ? "pass" : "fail"}"><span class="ic">${v.chain_ok ? "✓" : "✕"}</span>
+        <div>接收目录内回读链只引用选定底盘 <code class="inline">${escapeHtml(v.backing_filename || "")}</code></div></div>
+      <div class="check ${lc.under_limit ? "pass" : "fail"}"><span class="ic">${lc.under_limit ? "✓" : "✕"}</span>
+        <div>差分盘实际下载 ${Number(d.download_bytes ?? 0).toLocaleString("en-US")} 字节
+          ${lc.under_limit ? "≤" : "＞"} 上限 ${Number(m.limit_bytes ?? 0).toLocaleString("en-US")} 字节</div></div>
+    </div>`;
+  const table = `
+    <table class="kv">
+      <tr><th>配套底盘文件名</th><td class="mono">📄 ${escapeHtml(m.base?.filename || "")}</td></tr>
+      <tr><th>配套底盘 SHA-256</th><td>${shaBox(m.base?.sha256 || "")}</td></tr>
+      <tr><th>源盘 RAW SHA-256</th><td><span class="mono">${escapeHtml(v.source_raw_sha256 || m.source?.raw_sha256 || "")}</span></td></tr>
+      <tr><th>回读 RAW SHA-256</th><td><span class="mono">${escapeHtml(v.readback_sha256 || "")}</span></td></tr>
+      <tr><th>差分盘实际下载字节数</th><td><b class="mono">${Number(d.download_bytes ?? 0).toLocaleString("en-US")} B</b>
+        <span class="note">（${fmtBytes(d.download_bytes)}；文件大小即下载字节数）</span></td></tr>
+      <tr><th>差异块统计</th><td>${d.changed_blocks ?? 0} 个 ${d.block_size ?? 65536} B 块，合并为 ${d.run_count ?? 0} 段写入；
+        写入载荷 ${fmtBytes(d.written_payload_bytes)}；耗时 ${m.elapsed_seconds ?? "—"} s</td></tr>
+      <tr><th>传输上限 / 余量</th><td class="mono">${Number(m.limit_bytes ?? 0).toLocaleString("en-US")} B
+        / ${lc.headroom_bytes != null ? (lc.headroom_bytes >= 0 ? "余 " + fmtBytes(lc.headroom_bytes) : "超出 " + fmtBytes(-lc.headroom_bytes)) : "—"}</td></tr>
+    </table>`;
+  const actions = ok
+    ? `<div class="last-actions" style="margin-top:14px">
+         <a class="btn-download" href="/download/last?t=${encodeURIComponent(m.attempt_id)}" download="${escapeHtml("migration-diff-" + ((m.base?.filename || "").replace(/\.raw$/, "")) + ".qcow2")}">⬇ 下载新差分盘</a>
+         <span class="note">下载内容即下方「上次可用成品」；文件名标识配套底盘。</span>
+       </div>`
+    : `<div class="verdict ${cls}" style="margin-top:12px;margin-bottom:0"><p>${escapeHtml(m.reason || "未通过校验。")}</p></div>
+       <p class="note" style="margin-top:10px">下方「上次可用成品」卡片仍提供上一次成功的差分盘下载与底盘说明。</p>`;
+  const tech = `
+    <details class="tech">
+      <summary>技术核对细节（QEMU 输出 / 链信息）</summary>
+      <pre class="tech-out">${escapeHtml(JSON.stringify({
+        attempt_id: m.attempt_id,
+        source_qcow2: m.source?.qcow2,
+        source_backing: v.source_backing,
+        virtual_size: m.source?.virtual_size,
+        qemu_compare_output: v.qemu_compare_output,
+        backing_filename: v.backing_filename,
+        receive_dir: "data/receive/" + m.attempt_id,
+        job_dir: "data/jobs/" + m.attempt_id
+      }, null, 2))}</pre>
+    </details>`;
+  panel.className = "result show";
+  panel.innerHTML = `
+    <div class="verdict ${cls}"><h3>${title}</h3>${m.reason && ok ? "" : ""}</div>
+    ${checks}
+    ${table}
+    ${actions}
+    ${tech}`;
+  panel.querySelectorAll("button.copy").forEach((btn) =>
+    btn.addEventListener("click", () => copyText(btn.dataset.copy)));
+  $("resultCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function loadState() {
+  try {
+    const [healthRes, stateRes] = await Promise.all([
+      fetch("/api/health"), fetch("/api/state"),
+    ]);
+    const health = await healthRes.json();
+    $("healthText").textContent = (health.qemu_version || "QEMU").split(",")[0] + " · 服务正常";
+    $("healthBadge").querySelector(".dot").classList.remove("off");
+    const s = await stateRes.json();
+    state.bases = s.bases || [];
+    state.last = s.last || null;
+    state.attempts = s.attempts || [];
+    renderBases(); renderLast(); renderHistory();
+  } catch (e) {
+    $("healthText").textContent = "无法连接服务";
+    $("healthBadge").querySelector(".dot").classList.add("off");
+  }
+}
+
+function updateLimitHuman() {
+  const v = Number($("limitBytes").value);
+  $("limitHuman").textContent = Number.isFinite(v) && v > 0
+    ? v.toLocaleString("en-US") + " B（" + (v / 1048576).toFixed(2) + " MiB）"
+    : "请输入正整数字节数";
+  document.querySelectorAll(".chip").forEach((c) =>
+    c.classList.toggle("active", Number(c.dataset.bytes) === v));
+}
+
+$("limitBytes").addEventListener("input", updateLimitHuman);
+document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
+  $("limitBytes").value = c.dataset.bytes; updateLimitHuman();
+}));
+
+$("generateBtn").addEventListener("click", async () => {
+  const limit = Number($("limitBytes").value);
+  if (!state.selectedBase) { toast("请先选择一个底盘"); return; }
+  if (!Number.isInteger(limit) || limit <= 0) { toast("请填写有效的字节上限（正整数）"); $("limitBytes").focus(); return; }
+  const btn = $("generateBtn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 正在生成…';
+  $("loadingInline").classList.add("show");
+  try {
+    const res = await fetch("/api/migrations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base_filename: state.selectedBase, limit_bytes: limit }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      renderResult({ status: "error", reason: data.detail || ("HTTP " + res.status), base: { filename: state.selectedBase }, limit_bytes: limit });
+    } else {
+      renderResult(data);
+    }
+    await loadState();
+  } catch (e) {
+    renderResult({ status: "error", reason: "请求失败：" + e, base: { filename: state.selectedBase }, limit_bytes: limit });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "生成差分盘并回读校验";
+    $("loadingInline").classList.remove("show");
+  }
+});
+
+updateLimitHuman();
+loadState();
+</script>
+</body>
+</html>

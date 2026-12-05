@@ -1,0 +1,18 @@
+services:
+  web:
+    build: .
+    image: gsb-diff-migration:latest
+    container_name: gsb-diff-migration
+    ports:
+      - "8000:8000"
+    environment:
+      # All generated images, job work dirs and the last-good artifact live
+      # in the persisted volume.
+      DATA_DIR: /data
+      QEMU_IMG: qemu-img
+      QEMU_IO: qemu-io
+    volumes:
+      # Host ./data holds the two receiver sample RAW chassis, the read-only
+      # source chain, per-attempt receive directories and the last artifact.
+      - ./data:/data
+    restart: unless-stopped
